@@ -22,6 +22,7 @@ import {
 import { newId } from './id';
 import { buildSlotHistory, type SlotSetRow } from '../domain/history';
 import type { SessionResult } from '../domain/progression';
+import { buildExerciseSeries, type ExerciseSetRow, type SeriesPoint } from '../domain/series';
 
 async function getSettings() {
   const rows = await db.select().from(settings).limit(1);
@@ -370,6 +371,47 @@ export async function countSlotsUsingExercise(exerciseId: string): Promise<numbe
 /** Delete an exercise. Throws if a slot still references it (FK restrict). */
 export async function deleteExercise(id: string): Promise<void> {
   await db.delete(exercises).where(eq(exercises.id, id));
+}
+
+// --- Graphs ----------------------------------------------------------------
+
+/** Exercises that have at least one logged set in a completed session. */
+export async function listExercisesWithHistory(): Promise<Exercise[]> {
+  const rows = await db
+    .selectDistinct({ exerciseId: setLogs.exerciseId })
+    .from(setLogs)
+    .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
+    .where(and(eq(workoutSessions.status, 'completed'), eq(setLogs.isWarmup, false)));
+
+  const ids = new Set(rows.map((r) => r.exerciseId).filter((x): x is string => x != null));
+  if (ids.size === 0) return [];
+  const all = await listExercises();
+  return all.filter((e) => ids.has(e.id));
+}
+
+/** Per-session metric points for one exercise, oldest -> newest. */
+export async function getExerciseSeries(exerciseId: string): Promise<SeriesPoint[]> {
+  const rows = await db
+    .select({
+      sessionId: setLogs.sessionId,
+      completedAt: workoutSessions.completedAt,
+      startedAt: workoutSessions.startedAt,
+      weight: setLogs.weight,
+      reps: setLogs.reps,
+      isWarmup: setLogs.isWarmup,
+    })
+    .from(setLogs)
+    .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
+    .where(and(eq(setLogs.exerciseId, exerciseId), eq(workoutSessions.status, 'completed')));
+
+  const mapped: ExerciseSetRow[] = rows.map((r) => ({
+    sessionId: r.sessionId,
+    sessionDate: ((r.completedAt ?? r.startedAt) as Date).getTime(),
+    weight: r.weight,
+    reps: r.reps,
+    isWarmup: r.isWarmup,
+  }));
+  return buildExerciseSeries(mapped);
 }
 
 // --- shared reorder helper -------------------------------------------------
