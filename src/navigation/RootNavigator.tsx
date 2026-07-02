@@ -6,6 +6,7 @@ import { ProgramEditorScreen } from '../screens/ProgramEditorScreen';
 import { TemplateEditorScreen } from '../screens/TemplateEditorScreen';
 import { SlotEditorScreen } from '../screens/SlotEditorScreen';
 import { ExercisePickerScreen } from '../screens/ExercisePickerScreen';
+import { SettingsScreen } from '../screens/SettingsScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -41,6 +42,7 @@ export function RootNavigator() {
         component={ExercisePickerScreen}
         options={{ title: 'Add exercise' }}
       />
+      <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
     </Stack.Navigator>
   );
 }

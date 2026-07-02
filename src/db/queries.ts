@@ -18,8 +18,10 @@ import {
   type Program,
   type Template,
   type WarmupScheme,
+  type WeightUnit,
 } from './schema';
 import { newId } from './id';
+import { seedExerciseBank, seedIfEmpty } from './seed';
 import { buildSlotHistory, type SlotSetRow } from '../domain/history';
 import type { SessionResult } from '../domain/progression';
 import { buildExerciseSeries, type ExerciseSetRow, type SeriesPoint } from '../domain/series';
@@ -387,6 +389,38 @@ export async function listExercisesWithHistory(): Promise<Exercise[]> {
   if (ids.size === 0) return [];
   const all = await listExercises();
   return all.filter((e) => ids.has(e.id));
+}
+
+// --- Settings & data management -------------------------------------------
+
+export async function getUnits(): Promise<WeightUnit> {
+  return (await getSettings())?.units ?? 'kg';
+}
+
+export async function setUnits(units: WeightUnit): Promise<void> {
+  await db
+    .insert(settings)
+    .values({ id: 1, units })
+    .onConflictDoUpdate({ target: settings.id, set: { units } });
+}
+
+/** Delete all sessions + set logs (keeps programs, templates, slots, exercises). */
+export async function resetWorkoutHistory(): Promise<void> {
+  await db.delete(setLogs);
+  await db.delete(workoutSessions);
+}
+
+/** Wipe everything and re-seed the starter program + exercise bank. Keeps unit pref. */
+export async function resetAllData(): Promise<void> {
+  await db.delete(setLogs);
+  await db.delete(workoutSessions);
+  await db.delete(exerciseSlots);
+  await db.delete(templates);
+  await db.delete(programs);
+  await db.delete(exercises);
+  await db.update(settings).set({ activeProgramId: null });
+  await seedIfEmpty();
+  await seedExerciseBank();
 }
 
 /** Per-session metric points for one exercise, oldest -> newest. */

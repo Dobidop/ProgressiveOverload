@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { colors, spacing } from '../theme';
@@ -51,7 +52,12 @@ export function HomeScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.container}>
-        <Text style={styles.h1}>Progressive Overload</Text>
+        <View style={styles.headerRow}>
+          <Text style={styles.h1}>Progressive Overload</Text>
+          <Pressable hitSlop={8} onPress={() => navigation.navigate('Settings')}>
+            <Ionicons name="settings-outline" size={22} color={colors.textMuted} />
+          </Pressable>
+        </View>
 
         {loading ? (
           <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl }} />
@@ -86,7 +92,13 @@ export function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   container: { flex: 1, padding: spacing.lg, gap: spacing.sm },
-  h1: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: spacing.md },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.md,
+  },
+  h1: { fontSize: 22, fontWeight: '800', color: colors.text },
   label: { fontSize: 11, fontWeight: '700', color: colors.textMuted, letterSpacing: 1 },
   programName: { fontSize: 18, fontWeight: '600', color: colors.text, marginBottom: spacing.lg },
   card: {

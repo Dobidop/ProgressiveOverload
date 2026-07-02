@@ -8,6 +8,7 @@ import { LineChart } from '../components/LineChart';
 import { getExerciseSeries, listExercisesWithHistory } from '../db/queries';
 import type { Exercise } from '../db/schema';
 import { metricValue, type Metric, type SeriesPoint } from '../domain/series';
+import { useUnits } from '../settings/SettingsContext';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const fmtDate = (ms: number) => {
@@ -21,9 +22,9 @@ const METRIC_OPTIONS: { label: string; value: Metric }[] = [
   { label: 'Reps', value: 'reps' },
 ];
 
-function fmtValue(metric: Metric, v: number): string {
-  if (metric === 'weight') return `${Math.round(v * 10) / 10} kg`;
-  if (metric === 'volume') return `${Math.round(v)} kg·reps`;
+function fmtValue(metric: Metric, v: number, unit: string): string {
+  if (metric === 'weight') return `${Math.round(v * 10) / 10} ${unit}`;
+  if (metric === 'volume') return `${Math.round(v)} ${unit}·reps`;
   return `${v} reps`;
 }
 
@@ -32,6 +33,7 @@ export function GraphsScreen() {
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [metric, setMetric] = useState<Metric>('weight');
   const [series, setSeries] = useState<SeriesPoint[]>([]);
+  const units = useUnits();
 
   const loadExercises = useCallback(async () => {
     const list = await listExercisesWithHistory();
@@ -93,7 +95,7 @@ export function GraphsScreen() {
 
             {first != null && last != null && (
               <Text style={styles.summary}>
-                {fmtValue(metric, first)} → {fmtValue(metric, last)}
+                {fmtValue(metric, first, units)} → {fmtValue(metric, last, units)}
                 {first > 0 ? `  (${last >= first ? '+' : ''}${Math.round(((last - first) / first) * 100)}%)` : ''}
                 {`  · ${points.length} session${points.length === 1 ? '' : 's'}`}
               </Text>
@@ -106,7 +108,9 @@ export function GraphsScreen() {
               .map((p, i) => (
                 <View key={i} style={styles.recentRow}>
                   <Text style={styles.recentDate}>{fmtDate(p.date)}</Text>
-                  <Text style={styles.recentVal}>{fmtValue(metric, metricValue(p, metric))}</Text>
+                  <Text style={styles.recentVal}>
+                    {fmtValue(metric, metricValue(p, metric), units)}
+                  </Text>
                 </View>
               ))}
           </>

@@ -12,4 +12,5 @@ export type RootStackParamList = {
   TemplateEditor: { templateId: string };
   SlotEditor: { slotId: string };
   ExercisePicker: { templateId: string };
+  Settings: undefined;
 };

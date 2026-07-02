@@ -10,6 +10,7 @@ import {
 import { deleteSlot, getSlotWithExercise, updateSlot } from '../db/queries';
 import type { SlotWithExercise, SlotPatch } from '../db/queries';
 import type { WarmupScheme } from '../db/schema';
+import { useUnits } from '../settings/SettingsContext';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'SlotEditor'>;
@@ -41,6 +42,7 @@ const empty: Form = {
 
 export function SlotEditorScreen({ route, navigation }: Props) {
   const { slotId } = route.params;
+  const units = useUnits();
   const [slot, setSlot] = useState<SlotWithExercise | undefined>();
   const [form, setForm] = useState<Form>(empty);
   const [warmup, setWarmup] = useState<WarmupScheme>('none');
@@ -125,6 +127,7 @@ export function SlotEditorScreen({ route, navigation }: Props) {
       />
       <TextField
         label="Weight increment"
+        suffix={units}
         value={form.weightIncrement}
         onChangeText={set('weightIncrement')}
         onEndEditing={commitFloat('weightIncrement', 0)}
@@ -132,6 +135,7 @@ export function SlotEditorScreen({ route, navigation }: Props) {
       />
       <TextField
         label="Starting weight (first session)"
+        suffix={units}
         placeholder="Optional"
         value={form.startingWeight}
         onChangeText={set('startingWeight')}
