@@ -41,11 +41,12 @@ export async function ensureNotificationSetup(): Promise<boolean> {
   const N = getNotifications();
   if (!N) return false;
   if (Platform.OS === 'android') {
+    // No `sound` key -> the channel uses the system default notification sound.
+    // Passing the string 'default' would make it look for a bundled custom file.
     await N.setNotificationChannelAsync(CHANNEL_ID, {
       name: 'Rest timer',
       importance: N.AndroidImportance.MAX,
       vibrationPattern: [0, 300, 200, 300],
-      sound: 'default',
     });
   }
   const current = await N.getPermissionsAsync();
@@ -66,7 +67,7 @@ export async function scheduleRestNotification(
     content: {
       title: 'Rest complete',
       body: `${label} — time for your next set`,
-      sound: 'default',
+      sound: true, // default sound; a string would be treated as a custom file name
     },
     trigger: {
       type: N.SchedulableTriggerInputTypes.TIME_INTERVAL,
