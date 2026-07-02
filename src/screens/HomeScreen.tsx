@@ -9,7 +9,7 @@ import {
   createSession,
   getActiveProgram,
   getNextTemplate,
-  getSlotsForTemplate,
+  getSessionSlotGroups,
 } from '../db/queries';
 import type { Program, Template } from '../db/schema';
 import type { RootStackParamList } from '../navigation/types';
@@ -22,6 +22,7 @@ export function HomeScreen() {
   const [program, setProgram] = useState<Program | undefined>();
   const [nextTemplate, setNextTemplate] = useState<Template | undefined>();
   const [exerciseCount, setExerciseCount] = useState(0);
+  const [alwaysDays, setAlwaysDays] = useState<string[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -29,7 +30,14 @@ export function HomeScreen() {
     setProgram(p);
     const t = p ? await getNextTemplate(p.id) : undefined;
     setNextTemplate(t);
-    setExerciseCount(t ? (await getSlotsForTemplate(t.id)).length : 0);
+    if (p && t) {
+      const groups = await getSessionSlotGroups(p.id, t.id);
+      setExerciseCount(groups.reduce((n, g) => n + g.slots.length, 0));
+      setAlwaysDays(groups.filter((g) => g.alwaysInclude).map((g) => g.templateName));
+    } else {
+      setExerciseCount(0);
+      setAlwaysDays([]);
+    }
     setLoading(false);
   }, []);
 
@@ -44,6 +52,7 @@ export function HomeScreen() {
     const sessionId = await createSession(program.id, nextTemplate.id);
     navigation.navigate('ActiveWorkout', {
       sessionId,
+      programId: program.id,
       templateId: nextTemplate.id,
       templateName: nextTemplate.name,
     });
@@ -77,6 +86,9 @@ export function HomeScreen() {
                   : ''}
                 {exerciseCount} exercise{exerciseCount === 1 ? '' : 's'}
               </Text>
+              {alwaysDays.length > 0 && (
+                <Text style={styles.muted}>+ {alwaysDays.join(', ')} (every session)</Text>
+              )}
 
               <Pressable style={styles.startBtn} onPress={start}>
                 <Text style={styles.startText}>▶  START WORKOUT</Text>

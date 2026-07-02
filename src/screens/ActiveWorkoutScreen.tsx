@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,7 +15,7 @@ import { DockedRestTimers } from '../components/DockedRestTimers';
 import { useRestTimers } from '../timers/RestTimerContext';
 import {
   completeSession,
-  getSlotsForTemplate,
+  getSessionSlotGroups,
   getSlotHistory,
   logSet,
   type SlotWithExercise,
@@ -41,6 +41,8 @@ interface SlotView {
   suggestion: Suggestion;
   prev?: SessionResult;
   inputs: SetInput[];
+  /** Set on the first slot of an appended "every session" day, for a section header. */
+  groupLabel?: string;
 }
 
 function toConfig(slot: SlotWithExercise): ProgressionConfig {
@@ -69,7 +71,7 @@ function reasonBanner(s: Suggestion): { text: string; tone: 'up' | 'down' | 'inf
 }
 
 export function ActiveWorkoutScreen({ route, navigation }: Props) {
-  const { sessionId, templateId } = route.params;
+  const { sessionId, programId, templateId } = route.params;
   const insets = useSafeAreaInsets();
   const { start: startRest, clearAll: clearRestTimers } = useRestTimers();
   const [loading, setLoading] = useState(true);
@@ -79,19 +81,28 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const slots = await getSlotsForTemplate(templateId);
-      const built = await Promise.all(
-        slots.map(async (slot): Promise<SlotView> => {
+      const groups = await getSessionSlotGroups(programId, templateId);
+      const built: SlotView[] = [];
+      for (const group of groups) {
+        for (let i = 0; i < group.slots.length; i++) {
+          const slot = group.slots[i];
           const history = await getSlotHistory(slot.id);
           const suggestion = suggestSession(toConfig(slot), history);
-          const inputs: SetInput[] = Array.from({ length: slot.sets }, (_, i) => ({
+          const inputs: SetInput[] = Array.from({ length: slot.sets }, (_, si) => ({
             weight: String(suggestion.weight),
-            reps: String(suggestion.targets[i] ?? suggestion.targets[0] ?? ''),
+            reps: String(suggestion.targets[si] ?? suggestion.targets[0] ?? ''),
             logged: false,
           }));
-          return { slot, suggestion, prev: history[history.length - 1], inputs };
-        }),
-      );
+          built.push({
+            slot,
+            suggestion,
+            prev: history[history.length - 1],
+            inputs,
+            // Header before the first slot of each appended every-session day.
+            groupLabel: group.alwaysInclude && i === 0 ? group.templateName : undefined,
+          });
+        }
+      }
       if (!cancelled) {
         setViews(built);
         setLoading(false);
@@ -100,7 +111,7 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [templateId]);
+  }, [programId, templateId]);
 
   const editInput = useCallback(
     (slotIdx: number, setIdx: number, field: 'weight' | 'reps', value: string) => {
@@ -179,11 +190,15 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
           const expanded = slotIdx === activeIndex;
           const done = v.inputs.every((i) => i.logged);
           return (
-            <View key={v.slot.id} style={[styles.card, expanded && styles.cardActive]}>
-              <Pressable
-                style={styles.cardHeader}
-                onPress={() => setActiveIndex(expanded ? -1 : slotIdx)}
-              >
+            <Fragment key={v.slot.id}>
+              {v.groupLabel && (
+                <Text style={styles.groupHeader}>{v.groupLabel} · every session</Text>
+              )}
+              <View style={[styles.card, expanded && styles.cardActive]}>
+                <Pressable
+                  style={styles.cardHeader}
+                  onPress={() => setActiveIndex(expanded ? -1 : slotIdx)}
+                >
                 <Text style={styles.exName}>
                   {done ? '✓ ' : ''}
                   {slotIdx + 1}. {v.slot.exerciseName}
@@ -262,7 +277,8 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
                   })}
                 </View>
               )}
-            </View>
+              </View>
+            </Fragment>
           );
         })}
       </ScrollView>
@@ -283,6 +299,15 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   list: { padding: spacing.md, gap: spacing.sm },
+  groupHeader: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 1,
+    textTransform: 'uppercase',
+    marginTop: spacing.sm,
+    marginBottom: spacing.xs,
+  },
   card: {
     backgroundColor: colors.card,
     borderRadius: 12,

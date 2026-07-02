@@ -98,6 +98,48 @@ export async function getSlotsForTemplate(templateId: string): Promise<SlotWithE
   return rows.map((r) => ({ ...r.slot, exerciseName: r.exerciseName, exrxUrl: r.exrxUrl }));
 }
 
+export interface SessionSlotGroup {
+  templateId: string;
+  templateName: string;
+  alwaysInclude: boolean;
+  slots: SlotWithExercise[];
+}
+
+/**
+ * The slot groups for a started workout: the chosen (main) day first, then every
+ * "include in every session" day in the program appended after it (design.md §7).
+ */
+export async function getSessionSlotGroups(
+  programId: string,
+  mainTemplateId: string,
+): Promise<SessionSlotGroup[]> {
+  const groups: SessionSlotGroup[] = [];
+
+  const main = await getTemplate(mainTemplateId);
+  if (main) {
+    groups.push({
+      templateId: main.id,
+      templateName: main.name,
+      alwaysInclude: main.alwaysInclude,
+      slots: await getSlotsForTemplate(main.id),
+    });
+  }
+
+  const always = (await listTemplates(programId)).filter(
+    (t) => t.alwaysInclude && t.id !== mainTemplateId,
+  );
+  for (const t of always) {
+    groups.push({
+      templateId: t.id,
+      templateName: t.name,
+      alwaysInclude: true,
+      slots: await getSlotsForTemplate(t.id),
+    });
+  }
+
+  return groups;
+}
+
 /** Prior working-set history for a slot, as SessionResult[] (oldest -> newest). */
 export async function getSlotHistory(slotId: string): Promise<SessionResult[]> {
   const rows = await db
