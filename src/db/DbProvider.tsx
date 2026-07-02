@@ -7,7 +7,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useMigrations } from 'drizzle-orm/expo-sqlite/migrator';
 import migrations from '../../drizzle/migrations';
 import { db } from './client';
-import { seedIfEmpty } from './seed';
+import { seedExerciseBank, seedIfEmpty } from './seed';
 import { colors, spacing } from '../theme';
 
 export function DbProvider({ children }: { children: ReactNode }) {
@@ -18,6 +18,7 @@ export function DbProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!success) return;
     seedIfEmpty()
+      .then(() => seedExerciseBank())
       .then(() => setSeeded(true))
       .catch((e: unknown) => setSeedError(e instanceof Error ? e : new Error(String(e))));
   }, [success]);

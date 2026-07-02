@@ -12,6 +12,7 @@ import {
   settings,
   templates,
 } from './schema';
+import { EXERCISE_BANK } from '../data/exerciseBank';
 
 interface SeedExercise {
   name: string;
@@ -80,4 +81,27 @@ export async function seedIfEmpty(): Promise<void> {
       startingWeight: ex.startingWeight,
     });
   }
+}
+
+/**
+ * Insert bundled bank exercises that aren't already present (matched by name,
+ * case-insensitively). Idempotent; runs on every boot so the bank grows as the
+ * bundled list does, without duplicating the starter/custom exercises.
+ */
+export async function seedExerciseBank(): Promise<void> {
+  const existing = await db.select({ name: exercises.name }).from(exercises);
+  const have = new Set(existing.map((e) => e.name.toLowerCase()));
+  const toInsert = EXERCISE_BANK.filter((e) => !have.has(e.name.toLowerCase()));
+  if (toInsert.length === 0) return;
+
+  const now = new Date();
+  await db.insert(exercises).values(
+    toInsert.map((e) => ({
+      id: newId(),
+      name: e.name,
+      category: e.category,
+      isCustom: false,
+      createdAt: now,
+    })),
+  );
 }

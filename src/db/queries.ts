@@ -358,6 +358,20 @@ export async function createExercise(input: {
   return id;
 }
 
+/** How many exercise slots currently reference this exercise (blocks deletion). */
+export async function countSlotsUsingExercise(exerciseId: string): Promise<number> {
+  const rows = await db
+    .select({ id: exerciseSlots.id })
+    .from(exerciseSlots)
+    .where(eq(exerciseSlots.exerciseId, exerciseId));
+  return rows.length;
+}
+
+/** Delete an exercise. Throws if a slot still references it (FK restrict). */
+export async function deleteExercise(id: string): Promise<void> {
+  await db.delete(exercises).where(eq(exercises.id, id));
+}
+
 // --- shared reorder helper -------------------------------------------------
 
 /** Swap the orderIndex of the row `id` with its neighbor in `direction`. */
