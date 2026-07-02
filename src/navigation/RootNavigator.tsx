@@ -2,6 +2,10 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { colors } from '../theme';
 import { TabsNavigator } from './TabsNavigator';
 import { ActiveWorkoutScreen } from '../screens/ActiveWorkoutScreen';
+import { ProgramEditorScreen } from '../screens/ProgramEditorScreen';
+import { TemplateEditorScreen } from '../screens/TemplateEditorScreen';
+import { SlotEditorScreen } from '../screens/SlotEditorScreen';
+import { ExercisePickerScreen } from '../screens/ExercisePickerScreen';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -20,6 +24,22 @@ export function RootNavigator() {
         name="ActiveWorkout"
         component={ActiveWorkoutScreen}
         options={({ route }) => ({ title: route.params.templateName })}
+      />
+      <Stack.Screen
+        name="ProgramEditor"
+        component={ProgramEditorScreen}
+        options={{ title: 'Program' }}
+      />
+      <Stack.Screen
+        name="TemplateEditor"
+        component={TemplateEditorScreen}
+        options={{ title: 'Day' }}
+      />
+      <Stack.Screen name="SlotEditor" component={SlotEditorScreen} options={{ title: 'Exercise' }} />
+      <Stack.Screen
+        name="ExercisePicker"
+        component={ExercisePickerScreen}
+        options={{ title: 'Add exercise' }}
       />
     </Stack.Navigator>
   );

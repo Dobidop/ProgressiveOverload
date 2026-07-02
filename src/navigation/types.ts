@@ -8,4 +8,8 @@ export type RootTabParamList = {
 export type RootStackParamList = {
   Tabs: undefined;
   ActiveWorkout: { sessionId: string; templateId: string; templateName: string };
+  ProgramEditor: { programId: string };
+  TemplateEditor: { templateId: string };
+  SlotEditor: { slotId: string };
+  ExercisePicker: { templateId: string };
 };

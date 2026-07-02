@@ -1,0 +1,1 @@
+ALTER TABLE `settings` ADD `active_program_id` text;

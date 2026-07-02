@@ -119,6 +119,8 @@ export const settings = sqliteTable('settings', {
   units: text('units').$type<WeightUnit>().notNull().default('kg'),
   defaultRestSeconds: integer('default_rest_seconds').notNull().default(120),
   vibrateOnRestEnd: integer('vibrate_on_rest_end', { mode: 'boolean' }).notNull().default(true),
+  /** The program Home starts workouts from; null falls back to first non-archived. */
+  activeProgramId: text('active_program_id'),
   /** For JSON export/import backward compatibility (design.md §10). */
   schemaVersion: integer('schema_version').notNull().default(1),
 });

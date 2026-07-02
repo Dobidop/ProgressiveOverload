@@ -9,18 +9,35 @@ import {
   exercises,
   programs,
   setLogs,
+  settings,
   templates,
   workoutSessions,
+  type EquipmentType,
+  type Exercise,
   type ExerciseSlot,
+  type Program,
+  type Template,
+  type WarmupScheme,
 } from './schema';
 import { newId } from './id';
 import { buildSlotHistory, type SlotSetRow } from '../domain/history';
 import type { SessionResult } from '../domain/progression';
 
-export async function getActiveProgram() {
+async function getSettings() {
+  const rows = await db.select().from(settings).limit(1);
+  return rows[0];
+}
+
+/** The active program: the one settings points at (if present & not archived), else the first non-archived. */
+export async function getActiveProgram(): Promise<Program | undefined> {
   const rows = await db.select().from(programs).orderBy(asc(programs.createdAt));
-  // Prefer the first non-archived program; fall back to the first.
-  return rows.find((p) => p.archivedAt == null) ?? rows[0];
+  const live = rows.filter((p) => p.archivedAt == null);
+  const s = await getSettings();
+  if (s?.activeProgramId) {
+    const chosen = live.find((p) => p.id === s.activeProgramId);
+    if (chosen) return chosen;
+  }
+  return live[0] ?? rows[0];
 }
 
 export interface SlotWithExercise extends ExerciseSlot {
@@ -147,4 +164,214 @@ export async function completeSession(sessionId: string): Promise<void> {
     .update(workoutSessions)
     .set({ status: 'completed', completedAt: new Date() })
     .where(eq(workoutSessions.id, sessionId));
+}
+
+// --- Builder: programs -----------------------------------------------------
+
+export async function listPrograms(): Promise<Program[]> {
+  return db.select().from(programs).orderBy(asc(programs.createdAt));
+}
+
+export async function getProgram(id: string): Promise<Program | undefined> {
+  const rows = await db.select().from(programs).where(eq(programs.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function createProgram(name: string): Promise<string> {
+  const id = newId();
+  await db.insert(programs).values({ id, name, createdAt: new Date() });
+  // Note: not auto-activated. Home falls back to the first non-archived program,
+  // and the program editor offers an explicit "Set as active".
+  return id;
+}
+
+export async function updateProgram(
+  id: string,
+  patch: { name?: string; description?: string | null },
+): Promise<void> {
+  await db.update(programs).set(patch).where(eq(programs.id, id));
+}
+
+export async function setProgramArchived(id: string, archived: boolean): Promise<void> {
+  await db
+    .update(programs)
+    .set({ archivedAt: archived ? new Date() : null })
+    .where(eq(programs.id, id));
+}
+
+export async function setActiveProgram(id: string): Promise<void> {
+  await db
+    .insert(settings)
+    .values({ id: 1, activeProgramId: id })
+    .onConflictDoUpdate({ target: settings.id, set: { activeProgramId: id } });
+}
+
+export async function getActiveProgramId(): Promise<string | undefined> {
+  return (await getSettings())?.activeProgramId ?? undefined;
+}
+
+// --- Builder: templates ----------------------------------------------------
+
+/** All templates in a program (including always-include), in order. */
+export async function listTemplates(programId: string): Promise<Template[]> {
+  return db
+    .select()
+    .from(templates)
+    .where(eq(templates.programId, programId))
+    .orderBy(asc(templates.orderIndex));
+}
+
+export async function getTemplate(id: string): Promise<Template | undefined> {
+  const rows = await db.select().from(templates).where(eq(templates.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function createTemplate(programId: string, name: string): Promise<string> {
+  const siblings = await listTemplates(programId);
+  const orderIndex = siblings.reduce((max, t) => Math.max(max, t.orderIndex + 1), 0);
+  const id = newId();
+  await db.insert(templates).values({ id, programId, name, orderIndex });
+  return id;
+}
+
+export async function updateTemplate(
+  id: string,
+  patch: { name?: string; goalWeekday?: number | null; alwaysInclude?: boolean; notes?: string | null },
+): Promise<void> {
+  await db.update(templates).set(patch).where(eq(templates.id, id));
+}
+
+export async function deleteTemplate(id: string): Promise<void> {
+  await db.delete(templates).where(eq(templates.id, id));
+}
+
+export async function moveTemplate(id: string, direction: -1 | 1): Promise<void> {
+  const t = await getTemplate(id);
+  if (!t) return;
+  await swapOrder(await listTemplates(t.programId), id, direction, (rowId, orderIndex) =>
+    db.update(templates).set({ orderIndex }).where(eq(templates.id, rowId)),
+  );
+}
+
+// --- Builder: exercise slots ----------------------------------------------
+
+export interface SlotDefaults {
+  sets: number;
+  floorReps: number;
+  maxReps: number;
+  restSeconds: number;
+  weightIncrement: number;
+  startingWeight: number | null;
+}
+
+export async function createSlot(
+  templateId: string,
+  exerciseId: string,
+  defaults?: Partial<SlotDefaults>,
+): Promise<string> {
+  const siblings = await getSlotsForTemplate(templateId);
+  const orderIndex = siblings.reduce((max, s) => Math.max(max, s.orderIndex + 1), 0);
+  const id = newId();
+  await db.insert(exerciseSlots).values({
+    id,
+    templateId,
+    exerciseId,
+    orderIndex,
+    sets: defaults?.sets ?? 3,
+    floorReps: defaults?.floorReps ?? 8,
+    maxReps: defaults?.maxReps ?? 12,
+    restSeconds: defaults?.restSeconds ?? 120,
+    weightIncrement: defaults?.weightIncrement ?? 2.5,
+    startingWeight: defaults?.startingWeight ?? null,
+  });
+  return id;
+}
+
+export async function getSlot(id: string): Promise<ExerciseSlot | undefined> {
+  const rows = await db.select().from(exerciseSlots).where(eq(exerciseSlots.id, id)).limit(1);
+  return rows[0];
+}
+
+export async function getSlotWithExercise(id: string): Promise<SlotWithExercise | undefined> {
+  const rows = await db
+    .select({ slot: exerciseSlots, exerciseName: exercises.name, exrxUrl: exercises.exrxUrl })
+    .from(exerciseSlots)
+    .innerJoin(exercises, eq(exerciseSlots.exerciseId, exercises.id))
+    .where(eq(exerciseSlots.id, id))
+    .limit(1);
+  const r = rows[0];
+  return r ? { ...r.slot, exerciseName: r.exerciseName, exrxUrl: r.exrxUrl } : undefined;
+}
+
+export type SlotPatch = Partial<{
+  sets: number;
+  floorReps: number;
+  maxReps: number;
+  restSeconds: number;
+  weightIncrement: number;
+  startingWeight: number | null;
+  deloadAfterStalls: number;
+  deloadPercent: number;
+  warmupScheme: WarmupScheme;
+  notes: string | null;
+}>;
+
+export async function updateSlot(id: string, patch: SlotPatch): Promise<void> {
+  await db.update(exerciseSlots).set(patch).where(eq(exerciseSlots.id, id));
+}
+
+export async function deleteSlot(id: string): Promise<void> {
+  await db.delete(exerciseSlots).where(eq(exerciseSlots.id, id));
+}
+
+export async function moveSlot(id: string, direction: -1 | 1): Promise<void> {
+  const slot = await getSlot(id);
+  if (!slot) return;
+  const siblings = await getSlotsForTemplate(slot.templateId);
+  await swapOrder(siblings, id, direction, (rowId, orderIndex) =>
+    db.update(exerciseSlots).set({ orderIndex }).where(eq(exerciseSlots.id, rowId)),
+  );
+}
+
+// --- Builder: exercises (minimal picker source) ---------------------------
+
+export async function listExercises(): Promise<Exercise[]> {
+  return db.select().from(exercises).orderBy(asc(exercises.category), asc(exercises.name));
+}
+
+export async function createExercise(input: {
+  name: string;
+  category?: string | null;
+  equipmentType?: EquipmentType | null;
+  exrxUrl?: string | null;
+}): Promise<string> {
+  const id = newId();
+  await db.insert(exercises).values({
+    id,
+    name: input.name,
+    category: input.category ?? null,
+    equipmentType: input.equipmentType ?? null,
+    exrxUrl: input.exrxUrl ?? null,
+    isCustom: true,
+    createdAt: new Date(),
+  });
+  return id;
+}
+
+// --- shared reorder helper -------------------------------------------------
+
+/** Swap the orderIndex of the row `id` with its neighbor in `direction`. */
+async function swapOrder<T extends { id: string; orderIndex: number }>(
+  ordered: T[],
+  id: string,
+  direction: -1 | 1,
+  persist: (rowId: string, orderIndex: number) => Promise<unknown>,
+): Promise<void> {
+  const idx = ordered.findIndex((r) => r.id === id);
+  const swapIdx = idx + direction;
+  if (idx === -1 || swapIdx < 0 || swapIdx >= ordered.length) return;
+  const a = ordered[idx];
+  const b = ordered[swapIdx];
+  await persist(a.id, b.orderIndex);
+  await persist(b.id, a.orderIndex);
 }
