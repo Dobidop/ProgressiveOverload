@@ -26,6 +26,7 @@ import {
   type SessionResult,
   type Suggestion,
 } from '../domain/progression';
+import { computeRampWarmups } from '../domain/warmup';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>;
@@ -34,6 +35,7 @@ interface SetInput {
   weight: string;
   reps: string;
   logged: boolean;
+  isWarmup: boolean;
 }
 
 interface SlotView {
@@ -88,11 +90,22 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
           const slot = group.slots[i];
           const history = await getSlotHistory(slot.id);
           const suggestion = suggestSession(toConfig(slot), history);
-          const inputs: SetInput[] = Array.from({ length: slot.sets }, (_, si) => ({
+          const warmupInputs: SetInput[] =
+            slot.warmupScheme === 'ramp'
+              ? computeRampWarmups(suggestion.weight, slot.weightIncrement).map((w) => ({
+                  weight: String(w.weight),
+                  reps: String(w.reps),
+                  logged: false,
+                  isWarmup: true,
+                }))
+              : [];
+          const workingInputs: SetInput[] = Array.from({ length: slot.sets }, (_, si) => ({
             weight: String(suggestion.weight),
             reps: String(suggestion.targets[si] ?? suggestion.targets[0] ?? ''),
             logged: false,
+            isWarmup: false,
           }));
+          const inputs: SetInput[] = [...warmupInputs, ...workingInputs];
           built.push({
             slot,
             suggestion,
@@ -149,7 +162,8 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
         setIndex: setIdx + 1,
         weight,
         reps,
-        restDuration: v.slot.restSeconds,
+        isWarmup: inp.isWarmup,
+        restDuration: inp.isWarmup ? undefined : v.slot.restSeconds,
       });
 
       setViews((prev) =>
@@ -163,8 +177,8 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
         ),
       );
 
-      // Start this exercise's rest timer (concurrent timers form a superset).
-      startRest(v.slot.id, v.slot.exerciseName, v.slot.restSeconds);
+      // Warmups don't trigger a rest timer; working sets do (concurrent = superset).
+      if (!inp.isWarmup) startRest(v.slot.id, v.slot.exerciseName, v.slot.restSeconds);
     },
     [views, sessionId, startRest],
   );
@@ -235,11 +249,15 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
                     const nextIdx = v.inputs.findIndex((i) => !i.logged);
                     const isNext = setIdx === nextIdx;
                     const locked = !inp.logged && !isNext; // future set, not yet reachable
+                    // Working-set ordinal (warmups don't count) for numbering + Prev alignment.
+                    const workingIndex = v.inputs.slice(0, setIdx).filter((x) => !x.isWarmup).length;
                     return (
                       <View key={setIdx} style={[styles.row, isNext && styles.rowActive]}>
-                        <Text style={[styles.col, styles.colSet]}>{setIdx + 1}</Text>
+                        <Text style={[styles.col, styles.colSet, inp.isWarmup && styles.muted]}>
+                          {inp.isWarmup ? 'W' : workingIndex + 1}
+                        </Text>
                         <Text style={[styles.col, styles.colPrev, styles.muted]}>
-                          {v.prev ? (v.prev.reps[setIdx] ?? '–') : '–'}
+                          {inp.isWarmup ? '–' : (v.prev?.reps[workingIndex] ?? '–')}
                         </Text>
                         <TextInput
                           style={[styles.col, styles.colInput, styles.input, inp.logged && styles.inputLogged]}
