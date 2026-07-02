@@ -106,8 +106,10 @@ export function suggestSession(cfg: ProgressionConfig, history: SessionResult[])
   const last = history[history.length - 1];
   const W = last.weight;
 
-  // Weight-up: every set reached the top of the range.
-  if (last.reps.length > 0 && last.reps.every((r) => r >= cfg.maxReps)) {
+  // Weight-up: every configured set reached the top of the range. We require all
+  // `sets` to be present so a partial/incomplete session (e.g. a single logged set
+  // at max) can't trigger a spurious weight jump.
+  if (last.reps.length >= cfg.sets && last.reps.every((r) => r >= cfg.maxReps)) {
     return { weight: W + cfg.weightIncrement, targets: fill(cfg.floorReps), reason: 'weight-increase' };
   }
 

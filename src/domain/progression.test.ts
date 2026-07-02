@@ -78,6 +78,13 @@ describe('weight increase', () => {
     expect(s.reason).toBe('rep-progression');
     expect(s.weight).toBe(100);
   });
+
+  it('does not trigger from a partial session with fewer sets than configured', () => {
+    // Only one set was logged (at max) — must NOT jump the weight off incomplete data.
+    const s = suggestSession(cfg({ sets: 3, maxReps: 10 }), [at(100, [10])]);
+    expect(s.reason).toBe('rep-progression');
+    expect(s.weight).toBe(100);
+  });
 });
 
 describe('failure is self-correcting', () => {

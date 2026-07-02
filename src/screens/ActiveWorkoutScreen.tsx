@@ -1,0 +1,345 @@
+import { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { colors, spacing } from '../theme';
+import {
+  completeSession,
+  getSlotsForTemplate,
+  getSlotHistory,
+  logSet,
+  type SlotWithExercise,
+} from '../db/queries';
+import {
+  suggestSession,
+  type ProgressionConfig,
+  type SessionResult,
+  type Suggestion,
+} from '../domain/progression';
+import type { RootStackParamList } from '../navigation/types';
+
+type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>;
+
+interface SetInput {
+  weight: string;
+  reps: string;
+  logged: boolean;
+}
+
+interface SlotView {
+  slot: SlotWithExercise;
+  suggestion: Suggestion;
+  prev?: SessionResult;
+  inputs: SetInput[];
+}
+
+function toConfig(slot: SlotWithExercise): ProgressionConfig {
+  return {
+    sets: slot.sets,
+    floorReps: slot.floorReps,
+    maxReps: slot.maxReps,
+    weightIncrement: slot.weightIncrement,
+    startingWeight: slot.startingWeight ?? 0,
+    deloadAfterStalls: slot.deloadAfterStalls,
+    deloadPercent: slot.deloadPercent,
+  };
+}
+
+function reasonBanner(s: Suggestion): { text: string; tone: 'up' | 'down' | 'info' } | null {
+  switch (s.reason) {
+    case 'weight-increase':
+      return { text: `⬆ Weight up to ${s.weight} — reset reps`, tone: 'up' };
+    case 'deload':
+      return { text: `⬇ Deload to ${s.weight} — back off & climb`, tone: 'down' };
+    case 'first-session':
+      return { text: 'First session — establish your baseline', tone: 'info' };
+    default:
+      return null;
+  }
+}
+
+export function ActiveWorkoutScreen({ route, navigation }: Props) {
+  const { sessionId, templateId } = route.params;
+  const insets = useSafeAreaInsets();
+  const [loading, setLoading] = useState(true);
+  const [views, setViews] = useState<SlotView[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const slots = await getSlotsForTemplate(templateId);
+      const built = await Promise.all(
+        slots.map(async (slot): Promise<SlotView> => {
+          const history = await getSlotHistory(slot.id);
+          const suggestion = suggestSession(toConfig(slot), history);
+          const inputs: SetInput[] = Array.from({ length: slot.sets }, (_, i) => ({
+            weight: String(suggestion.weight),
+            reps: String(suggestion.targets[i] ?? suggestion.targets[0] ?? ''),
+            logged: false,
+          }));
+          return { slot, suggestion, prev: history[history.length - 1], inputs };
+        }),
+      );
+      if (!cancelled) {
+        setViews(built);
+        setLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [templateId]);
+
+  const editInput = useCallback(
+    (slotIdx: number, setIdx: number, field: 'weight' | 'reps', value: string) => {
+      setViews((prev) =>
+        prev.map((v, i) =>
+          i !== slotIdx
+            ? v
+            : {
+                ...v,
+                inputs: v.inputs.map((inp, j) =>
+                  j !== setIdx ? inp : { ...inp, [field]: value },
+                ),
+              },
+        ),
+      );
+    },
+    [],
+  );
+
+  const logSetAt = useCallback(
+    async (slotIdx: number, setIdx: number) => {
+      const v = views[slotIdx];
+      // Enforce in-order logging: only the first not-yet-logged set is loggable.
+      const nextIdx = v.inputs.findIndex((i) => !i.logged);
+      if (setIdx !== nextIdx) return;
+      const inp = v.inputs[setIdx];
+      const weight = parseFloat(inp.weight);
+      const reps = parseInt(inp.reps, 10);
+      if (Number.isNaN(weight) || Number.isNaN(reps)) return;
+
+      await logSet({
+        sessionId,
+        exerciseSlotId: v.slot.id,
+        exerciseId: v.slot.exerciseId,
+        setIndex: setIdx + 1,
+        weight,
+        reps,
+        restDuration: v.slot.restSeconds,
+      });
+
+      setViews((prev) =>
+        prev.map((vv, i) =>
+          i !== slotIdx
+            ? vv
+            : {
+                ...vv,
+                inputs: vv.inputs.map((x, j) => (j !== setIdx ? x : { ...x, logged: true })),
+              },
+        ),
+      );
+    },
+    [views, sessionId],
+  );
+
+  const finish = useCallback(async () => {
+    await completeSession(sessionId);
+    navigation.goBack();
+  }, [sessionId, navigation]);
+
+  if (loading) {
+    return (
+      <View style={styles.center}>
+        <ActivityIndicator color={colors.accent} />
+      </View>
+    );
+  }
+
+  return (
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.list}>
+        {views.map((v, slotIdx) => {
+          const expanded = slotIdx === activeIndex;
+          const done = v.inputs.every((i) => i.logged);
+          return (
+            <View key={v.slot.id} style={[styles.card, expanded && styles.cardActive]}>
+              <Pressable
+                style={styles.cardHeader}
+                onPress={() => setActiveIndex(expanded ? -1 : slotIdx)}
+              >
+                <Text style={styles.exName}>
+                  {done ? '✓ ' : ''}
+                  {slotIdx + 1}. {v.slot.exerciseName}
+                </Text>
+                <Text style={styles.chevron}>{expanded ? '▾' : '▸'}</Text>
+              </Pressable>
+
+              {expanded && (
+                <View style={styles.body}>
+                  {reasonBanner(v.suggestion) && (
+                    <Text
+                      style={[
+                        styles.banner,
+                        reasonBanner(v.suggestion)!.tone === 'up' && styles.bannerUp,
+                        reasonBanner(v.suggestion)!.tone === 'down' && styles.bannerDown,
+                      ]}
+                    >
+                      {reasonBanner(v.suggestion)!.text}
+                    </Text>
+                  )}
+                  <Text style={styles.meta}>
+                    Target {v.slot.floorReps}–{v.slot.maxReps} reps · rest {v.slot.restSeconds}s
+                  </Text>
+
+                  <View style={styles.rowHead}>
+                    <Text style={[styles.col, styles.colSet]}>Set</Text>
+                    <Text style={[styles.col, styles.colPrev]}>Prev</Text>
+                    <Text style={[styles.col, styles.colInput]}>Weight</Text>
+                    <Text style={[styles.col, styles.colInput]}>Reps</Text>
+                    <Text style={[styles.col, styles.colCheck]} />
+                  </View>
+
+                  {v.inputs.map((inp, setIdx) => {
+                    const nextIdx = v.inputs.findIndex((i) => !i.logged);
+                    const isNext = setIdx === nextIdx;
+                    const locked = !inp.logged && !isNext; // future set, not yet reachable
+                    return (
+                      <View key={setIdx} style={[styles.row, isNext && styles.rowActive]}>
+                        <Text style={[styles.col, styles.colSet]}>{setIdx + 1}</Text>
+                        <Text style={[styles.col, styles.colPrev, styles.muted]}>
+                          {v.prev ? (v.prev.reps[setIdx] ?? '–') : '–'}
+                        </Text>
+                        <TextInput
+                          style={[styles.col, styles.colInput, styles.input, inp.logged && styles.inputLogged]}
+                          value={inp.weight}
+                          onChangeText={(t) => editInput(slotIdx, setIdx, 'weight', t)}
+                          keyboardType="numeric"
+                          editable={!inp.logged}
+                        />
+                        <TextInput
+                          style={[styles.col, styles.colInput, styles.input, inp.logged && styles.inputLogged]}
+                          value={inp.reps}
+                          onChangeText={(t) => editInput(slotIdx, setIdx, 'reps', t)}
+                          keyboardType="numeric"
+                          editable={!inp.logged}
+                        />
+                        <Pressable
+                          disabled={locked}
+                          style={[styles.colCheck, styles.check]}
+                          onPress={() => logSetAt(slotIdx, setIdx)}
+                        >
+                          <Text
+                            style={
+                              inp.logged
+                                ? styles.checkTextDone
+                                : locked
+                                  ? styles.checkTextLocked
+                                  : styles.checkText
+                            }
+                          >
+                            {inp.logged ? '✓' : '○'}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </ScrollView>
+
+      <Pressable
+        style={[styles.finishBtn, { marginBottom: spacing.md + insets.bottom }]}
+        onPress={finish}
+      >
+        <Text style={styles.finishText}>FINISH WORKOUT</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
+  list: { padding: spacing.md, gap: spacing.sm },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  cardActive: { borderColor: colors.accentMuted },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: spacing.md,
+  },
+  exName: { fontSize: 16, fontWeight: '700', color: colors.text, flex: 1 },
+  chevron: { fontSize: 16, color: colors.textMuted },
+  body: { paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.xs },
+  banner: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.textMuted,
+    paddingVertical: spacing.xs,
+  },
+  bannerUp: { color: '#1B7F3B' },
+  bannerDown: { color: colors.accent },
+  meta: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.sm },
+  rowHead: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: 8,
+  },
+  rowActive: { backgroundColor: '#FBEDEB' },
+  col: { fontSize: 14, color: colors.text },
+  colSet: { width: 34 },
+  colPrev: { width: 44, textAlign: 'center' },
+  colInput: { flex: 1, marginHorizontal: spacing.xs },
+  colCheck: { width: 44, alignItems: 'center' },
+  muted: { color: colors.textMuted },
+  input: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.bg,
+    textAlign: 'center',
+  },
+  inputLogged: { backgroundColor: colors.card, color: colors.textMuted },
+  check: {
+    height: 34,
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  checkText: { fontSize: 22, color: colors.accent },
+  checkTextDone: { fontSize: 22, color: '#1B7F3B', fontWeight: '800' },
+  checkTextLocked: { fontSize: 22, color: colors.border },
+  finishBtn: {
+    backgroundColor: colors.accent,
+    padding: spacing.md,
+    alignItems: 'center',
+    marginHorizontal: spacing.md,
+    marginTop: spacing.md,
+    borderRadius: 10,
+  },
+  finishText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+});

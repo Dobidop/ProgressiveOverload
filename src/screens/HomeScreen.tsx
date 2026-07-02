@@ -1,10 +1,110 @@
-import { Placeholder } from './Placeholder';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { colors, spacing } from '../theme';
+import {
+  createSession,
+  getActiveProgram,
+  getNextTemplate,
+  getSlotsForTemplate,
+} from '../db/queries';
+import type { Program, Template } from '../db/schema';
+import type { RootStackParamList } from '../navigation/types';
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export function HomeScreen() {
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
+  const [loading, setLoading] = useState(true);
+  const [program, setProgram] = useState<Program | undefined>();
+  const [nextTemplate, setNextTemplate] = useState<Template | undefined>();
+  const [exerciseCount, setExerciseCount] = useState(0);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const p = await getActiveProgram();
+    setProgram(p);
+    const t = p ? await getNextTemplate(p.id) : undefined;
+    setNextTemplate(t);
+    setExerciseCount(t ? (await getSlotsForTemplate(t.id)).length : 0);
+    setLoading(false);
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load]),
+  );
+
+  const start = useCallback(async () => {
+    if (!program || !nextTemplate) return;
+    const sessionId = await createSession(program.id, nextTemplate.id);
+    navigation.navigate('ActiveWorkout', {
+      sessionId,
+      templateId: nextTemplate.id,
+      templateName: nextTemplate.name,
+    });
+  }, [program, nextTemplate, navigation]);
+
   return (
-    <Placeholder
-      title="Home / Next Up"
-      note="Active program, the next template in the rotation with a weekday nudge, Start Workout, and recent sessions (→ History)."
-    />
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <View style={styles.container}>
+        <Text style={styles.h1}>Progressive Overload</Text>
+
+        {loading ? (
+          <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl }} />
+        ) : !program || !nextTemplate ? (
+          <Text style={styles.muted}>No program set up yet.</Text>
+        ) : (
+          <>
+            <Text style={styles.label}>ACTIVE PROGRAM</Text>
+            <Text style={styles.programName}>{program.name}</Text>
+
+            <View style={styles.card}>
+              <Text style={styles.label}>NEXT UP</Text>
+              <Text style={styles.templateName}>{nextTemplate.name}</Text>
+              <Text style={styles.muted}>
+                {nextTemplate.goalWeekday != null
+                  ? `usually ${WEEKDAYS[nextTemplate.goalWeekday]} · `
+                  : ''}
+                {exerciseCount} exercise{exerciseCount === 1 ? '' : 's'}
+              </Text>
+
+              <Pressable style={styles.startBtn} onPress={start}>
+                <Text style={styles.startText}>▶  START WORKOUT</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: colors.bg },
+  container: { flex: 1, padding: spacing.lg, gap: spacing.sm },
+  h1: { fontSize: 22, fontWeight: '800', color: colors.text, marginBottom: spacing.md },
+  label: { fontSize: 11, fontWeight: '700', color: colors.textMuted, letterSpacing: 1 },
+  programName: { fontSize: 18, fontWeight: '600', color: colors.text, marginBottom: spacing.lg },
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: 14,
+    padding: spacing.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    gap: spacing.xs,
+  },
+  templateName: { fontSize: 26, fontWeight: '800', color: colors.text },
+  muted: { fontSize: 14, color: colors.textMuted },
+  startBtn: {
+    marginTop: spacing.lg,
+    backgroundColor: colors.accent,
+    borderRadius: 10,
+    paddingVertical: spacing.md,
+    alignItems: 'center',
+  },
+  startText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+});
