@@ -11,6 +11,8 @@ import {
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, spacing } from '../theme';
+import { DockedRestTimers } from '../components/DockedRestTimers';
+import { useRestTimers } from '../timers/RestTimerContext';
 import {
   completeSession,
   getSlotsForTemplate,
@@ -69,6 +71,7 @@ function reasonBanner(s: Suggestion): { text: string; tone: 'up' | 'down' | 'inf
 export function ActiveWorkoutScreen({ route, navigation }: Props) {
   const { sessionId, templateId } = route.params;
   const insets = useSafeAreaInsets();
+  const { start: startRest, clearAll: clearRestTimers } = useRestTimers();
   const [loading, setLoading] = useState(true);
   const [views, setViews] = useState<SlotView[]>([]);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -148,14 +151,18 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
               },
         ),
       );
+
+      // Start this exercise's rest timer (concurrent timers form a superset).
+      startRest(v.slot.id, v.slot.exerciseName, v.slot.restSeconds);
     },
-    [views, sessionId],
+    [views, sessionId, startRest],
   );
 
   const finish = useCallback(async () => {
+    clearRestTimers();
     await completeSession(sessionId);
     navigation.goBack();
-  }, [sessionId, navigation]);
+  }, [sessionId, navigation, clearRestTimers]);
 
   if (loading) {
     return (
@@ -259,6 +266,8 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
           );
         })}
       </ScrollView>
+
+      <DockedRestTimers />
 
       <Pressable
         style={[styles.finishBtn, { marginBottom: spacing.md + insets.bottom }]}
