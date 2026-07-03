@@ -4,9 +4,12 @@ import { useFocusEffect } from '@react-navigation/native';
 import { PrimaryButton, Row, Screen, SectionLabel, TextField } from '../components/form';
 import { colors } from '../theme';
 import {
+  countLogsUsingExercise,
   countSlotsUsingExercise,
   createExercise,
   deleteExercise,
+  deleteExerciseAndHistory,
+  hideExercise,
   listExercises,
 } from '../db/queries';
 import { exrxSearchUrl } from '../data/exerciseBank';
@@ -63,6 +66,35 @@ export function BankScreen() {
         );
         return;
       }
+
+      const logs = await countLogsUsingExercise(e.id);
+      if (logs > 0) {
+        // Has history — let the user preserve it (hide) or wipe it too.
+        Alert.alert(
+          `Delete "${e.name}"?`,
+          `It has ${logs} logged set${logs === 1 ? '' : 's'}. Keep the history (the exercise is hidden but its graphs/history stay), or delete everything?`,
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete history too',
+              style: 'destructive',
+              onPress: async () => {
+                await deleteExerciseAndHistory(e.id);
+                await load();
+              },
+            },
+            {
+              text: 'Keep history',
+              onPress: async () => {
+                await hideExercise(e.id);
+                await load();
+              },
+            },
+          ],
+        );
+        return;
+      }
+
       Alert.alert('Delete exercise', `Delete "${e.name}"?`, [
         { text: 'Cancel', style: 'cancel' },
         {

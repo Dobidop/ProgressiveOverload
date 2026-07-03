@@ -50,6 +50,8 @@ export const exercises = sqliteTable('exercises', {
   exrxUrl: text('exrx_url'),
   equipmentType: text('equipment_type').$type<EquipmentType>(),
   isCustom: integer('is_custom', { mode: 'boolean' }).notNull().default(false),
+  /** Soft-delete: hidden from the bank/picker but kept so history/graphs keep the name. */
+  hidden: integer('hidden', { mode: 'boolean' }).notNull().default(false),
   createdAt: integer('created_at', { mode: 'timestamp_ms' }).notNull(),
 });
 

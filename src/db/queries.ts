@@ -380,8 +380,13 @@ export async function moveSlot(id: string, direction: -1 | 1): Promise<void> {
 
 // --- Builder: exercises (minimal picker source) ---------------------------
 
+/** Visible exercises for the bank/picker (excludes soft-deleted). */
 export async function listExercises(): Promise<Exercise[]> {
-  return db.select().from(exercises).orderBy(asc(exercises.category), asc(exercises.name));
+  return db
+    .select()
+    .from(exercises)
+    .where(eq(exercises.hidden, false))
+    .orderBy(asc(exercises.category), asc(exercises.name));
 }
 
 export async function createExercise(input: {
@@ -412,8 +417,28 @@ export async function countSlotsUsingExercise(exerciseId: string): Promise<numbe
   return rows.length;
 }
 
-/** Delete an exercise. Throws if a slot still references it (FK restrict). */
+/** How many logged sets reference this exercise (i.e. it has history to preserve). */
+export async function countLogsUsingExercise(exerciseId: string): Promise<number> {
+  const rows = await db
+    .select({ id: setLogs.id })
+    .from(setLogs)
+    .where(eq(setLogs.exerciseId, exerciseId));
+  return rows.length;
+}
+
+/** Soft-delete: hide from bank/picker but keep the row so history/graphs keep the name. */
+export async function hideExercise(id: string): Promise<void> {
+  await db.update(exercises).set({ hidden: true }).where(eq(exercises.id, id));
+}
+
+/** Delete an exercise with no history. Throws if a slot still references it (FK restrict). */
 export async function deleteExercise(id: string): Promise<void> {
+  await db.delete(exercises).where(eq(exercises.id, id));
+}
+
+/** Hard-delete: remove the exercise's logged sets, then the exercise itself. */
+export async function deleteExerciseAndHistory(id: string): Promise<void> {
+  await db.delete(setLogs).where(eq(setLogs.exerciseId, id));
   await db.delete(exercises).where(eq(exercises.id, id));
 }
 
@@ -429,7 +454,11 @@ export async function listExercisesWithHistory(): Promise<Exercise[]> {
 
   const ids = new Set(rows.map((r) => r.exerciseId).filter((x): x is string => x != null));
   if (ids.size === 0) return [];
-  const all = await listExercises();
+  // Include hidden (soft-deleted) exercises here — their past graphs should still show.
+  const all = await db
+    .select()
+    .from(exercises)
+    .orderBy(asc(exercises.category), asc(exercises.name));
   return all.filter((e) => ids.has(e.id));
 }
 
