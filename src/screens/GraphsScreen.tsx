@@ -35,6 +35,7 @@ const MODE_OPTIONS: { label: string; value: Mode }[] = [
 ];
 const EX_METRICS: { label: string; value: Metric }[] = [
   { label: 'Weight', value: 'weight' },
+  { label: '1RM', value: 'e1rm' },
   { label: 'Volume', value: 'volume' },
   { label: 'Reps', value: 'reps' },
 ];
@@ -45,7 +46,7 @@ const PROG_METRICS: { label: string; value: ProgramMetric }[] = [
 ];
 
 function fmtExercise(metric: Metric, v: number, unit: string): string {
-  if (metric === 'weight') return `${Math.round(v * 10) / 10} ${unit}`;
+  if (metric === 'weight' || metric === 'e1rm') return `${Math.round(v * 10) / 10} ${unit}`;
   if (metric === 'volume') return `${Math.round(v)} ${unit}·reps`;
   return `${v} reps`;
 }

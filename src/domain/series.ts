@@ -18,9 +18,18 @@ export interface SeriesPoint {
   volume: number;
   /** Sum of working-set reps. */
   totalReps: number;
+  /** Best estimated 1RM across working sets (Epley), rounded to 0.1. */
+  e1rm: number;
 }
 
-export type Metric = 'weight' | 'volume' | 'reps';
+export type Metric = 'weight' | 'volume' | 'reps' | 'e1rm';
+
+/** Epley estimated one-rep max. Exact at 1 rep; an estimate above that. */
+export function estimate1RM(weight: number, reps: number): number {
+  if (reps <= 0) return 0;
+  if (reps === 1) return weight;
+  return weight * (1 + reps / 30);
+}
 
 export function metricValue(p: SeriesPoint, metric: Metric): number {
   switch (metric) {
@@ -30,6 +39,8 @@ export function metricValue(p: SeriesPoint, metric: Metric): number {
       return p.volume;
     case 'reps':
       return p.totalReps;
+    case 'e1rm':
+      return p.e1rm;
   }
 }
 
@@ -84,22 +95,29 @@ export function buildProgramSeries(rows: ExerciseSetRow[]): ProgramPoint[] {
 export function buildExerciseSeries(rows: ExerciseSetRow[]): SeriesPoint[] {
   const bySession = new Map<
     string,
-    { date: number; top: number; volume: number; reps: number }
+    { date: number; top: number; volume: number; reps: number; e1rm: number }
   >();
 
   for (const r of rows) {
     if (r.isWarmup) continue;
     let g = bySession.get(r.sessionId);
     if (!g) {
-      g = { date: r.sessionDate, top: 0, volume: 0, reps: 0 };
+      g = { date: r.sessionDate, top: 0, volume: 0, reps: 0, e1rm: 0 };
       bySession.set(r.sessionId, g);
     }
     g.top = Math.max(g.top, r.weight);
     g.volume += r.weight * r.reps;
     g.reps += r.reps;
+    g.e1rm = Math.max(g.e1rm, estimate1RM(r.weight, r.reps));
   }
 
   return [...bySession.values()]
     .sort((a, b) => a.date - b.date)
-    .map((g) => ({ date: g.date, topWeight: g.top, volume: g.volume, totalReps: g.reps }));
+    .map((g) => ({
+      date: g.date,
+      topWeight: g.top,
+      volume: g.volume,
+      totalReps: g.reps,
+      e1rm: Math.round(g.e1rm * 10) / 10,
+    }));
 }

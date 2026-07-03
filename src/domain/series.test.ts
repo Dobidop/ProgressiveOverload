@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   buildExerciseSeries,
   buildProgramSeries,
+  estimate1RM,
   metricValue,
   programMetricValue,
   type ExerciseSetRow,
@@ -21,8 +22,9 @@ describe('buildExerciseSeries', () => {
       row({ sessionId: 'b', sessionDate: 200, weight: 105, reps: 6 }),
     ];
     expect(buildExerciseSeries(rows)).toEqual([
-      { date: 100, topWeight: 100, volume: 100 * 19, totalReps: 19 },
-      { date: 200, topWeight: 105, volume: 105 * 12, totalReps: 12 },
+      // best e1rm session a: 100*(1+10/30)=133.3; session b: 105*1.2=126
+      { date: 100, topWeight: 100, volume: 100 * 19, totalReps: 19, e1rm: 133.3 },
+      { date: 200, topWeight: 105, volume: 105 * 12, totalReps: 12, e1rm: 126 },
     ]);
   });
 
@@ -33,7 +35,8 @@ describe('buildExerciseSeries', () => {
       row({ sessionId: 'a', sessionDate: 100, weight: 95, reps: 8 }),
     ];
     expect(buildExerciseSeries(rows)).toEqual([
-      { date: 100, topWeight: 95, volume: 90 * 8 + 95 * 8, totalReps: 16 },
+      // best e1rm: 95*(1+8/30)=120.3
+      { date: 100, topWeight: 95, volume: 90 * 8 + 95 * 8, totalReps: 16, e1rm: 120.3 },
     ]);
   });
 
@@ -43,11 +46,20 @@ describe('buildExerciseSeries', () => {
 });
 
 describe('metricValue', () => {
-  const p = { date: 1, topWeight: 100, volume: 1900, totalReps: 19 };
+  const p = { date: 1, topWeight: 100, volume: 1900, totalReps: 19, e1rm: 133.3 };
   it('selects the right field', () => {
     expect(metricValue(p, 'weight')).toBe(100);
     expect(metricValue(p, 'volume')).toBe(1900);
     expect(metricValue(p, 'reps')).toBe(19);
+    expect(metricValue(p, 'e1rm')).toBe(133.3);
+  });
+});
+
+describe('estimate1RM (Epley)', () => {
+  it('is exact at 1 rep and estimates above', () => {
+    expect(estimate1RM(100, 1)).toBe(100);
+    expect(estimate1RM(100, 10)).toBeCloseTo(133.333, 2);
+    expect(estimate1RM(60, 0)).toBe(0);
   });
 });
 
