@@ -33,6 +33,54 @@ export function metricValue(p: SeriesPoint, metric: Metric): number {
   }
 }
 
+// --- Program-level series (aggregated across all exercises per session) ----
+
+export interface ProgramPoint {
+  date: number;
+  /** Σ weight × reps across all working sets in the session. */
+  volume: number;
+  /** Σ working-set reps in the session. */
+  totalReps: number;
+  /** Number of working sets in the session. */
+  setCount: number;
+}
+
+export type ProgramMetric = 'volume' | 'reps' | 'sets';
+
+export function programMetricValue(p: ProgramPoint, metric: ProgramMetric): number {
+  switch (metric) {
+    case 'volume':
+      return p.volume;
+    case 'reps':
+      return p.totalReps;
+    case 'sets':
+      return p.setCount;
+  }
+}
+
+export function buildProgramSeries(rows: ExerciseSetRow[]): ProgramPoint[] {
+  const bySession = new Map<
+    string,
+    { date: number; volume: number; reps: number; sets: number }
+  >();
+
+  for (const r of rows) {
+    if (r.isWarmup) continue;
+    let g = bySession.get(r.sessionId);
+    if (!g) {
+      g = { date: r.sessionDate, volume: 0, reps: 0, sets: 0 };
+      bySession.set(r.sessionId, g);
+    }
+    g.volume += r.weight * r.reps;
+    g.reps += r.reps;
+    g.sets += 1;
+  }
+
+  return [...bySession.values()]
+    .sort((a, b) => a.date - b.date)
+    .map((g) => ({ date: g.date, volume: g.volume, totalReps: g.reps, setCount: g.sets }));
+}
+
 export function buildExerciseSeries(rows: ExerciseSetRow[]): SeriesPoint[] {
   const bySession = new Map<
     string,

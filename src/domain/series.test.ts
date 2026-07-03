@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildExerciseSeries, metricValue, type ExerciseSetRow } from './series';
+import {
+  buildExerciseSeries,
+  buildProgramSeries,
+  metricValue,
+  programMetricValue,
+  type ExerciseSetRow,
+} from './series';
 
 const row = (o: Partial<ExerciseSetRow> & Pick<ExerciseSetRow, 'sessionId' | 'sessionDate' | 'weight' | 'reps'>): ExerciseSetRow => ({
   isWarmup: false,
@@ -42,5 +48,32 @@ describe('metricValue', () => {
     expect(metricValue(p, 'weight')).toBe(100);
     expect(metricValue(p, 'volume')).toBe(1900);
     expect(metricValue(p, 'reps')).toBe(19);
+  });
+});
+
+describe('buildProgramSeries', () => {
+  it('aggregates volume, reps and set count across all exercises per session', () => {
+    const rows: ExerciseSetRow[] = [
+      // session a: squat 100x5 + bench 60x8
+      row({ sessionId: 'a', sessionDate: 100, weight: 100, reps: 5 }),
+      row({ sessionId: 'a', sessionDate: 100, weight: 60, reps: 8 }),
+      // session b (later): squat 105x5
+      row({ sessionId: 'b', sessionDate: 200, weight: 105, reps: 5 }),
+      // a warmup that must not count
+      row({ sessionId: 'b', sessionDate: 200, weight: 40, reps: 5, isWarmup: true }),
+    ];
+    expect(buildProgramSeries(rows)).toEqual([
+      { date: 100, volume: 100 * 5 + 60 * 8, totalReps: 13, setCount: 2 },
+      { date: 200, volume: 105 * 5, totalReps: 5, setCount: 1 },
+    ]);
+  });
+});
+
+describe('programMetricValue', () => {
+  const p = { date: 1, volume: 980, totalReps: 13, setCount: 2 };
+  it('selects the right field', () => {
+    expect(programMetricValue(p, 'volume')).toBe(980);
+    expect(programMetricValue(p, 'reps')).toBe(13);
+    expect(programMetricValue(p, 'sets')).toBe(2);
   });
 });

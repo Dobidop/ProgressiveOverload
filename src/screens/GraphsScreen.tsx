@@ -5,9 +5,21 @@ import { useFocusEffect } from '@react-navigation/native';
 import { colors, spacing } from '../theme';
 import { Segmented } from '../components/form';
 import { LineChart } from '../components/LineChart';
-import { getExerciseSeries, listExercisesWithHistory } from '../db/queries';
-import type { Exercise } from '../db/schema';
-import { metricValue, type Metric, type SeriesPoint } from '../domain/series';
+import {
+  getExerciseSeries,
+  getProgramSeries,
+  listExercisesWithHistory,
+  listProgramsWithHistory,
+} from '../db/queries';
+import type { Exercise, Program } from '../db/schema';
+import {
+  metricValue,
+  programMetricValue,
+  type Metric,
+  type ProgramMetric,
+  type ProgramPoint,
+  type SeriesPoint,
+} from '../domain/series';
 import { useUnits } from '../settings/SettingsContext';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -16,56 +28,97 @@ const fmtDate = (ms: number) => {
   return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
 };
 
-const METRIC_OPTIONS: { label: string; value: Metric }[] = [
+type Mode = 'exercise' | 'program';
+const MODE_OPTIONS: { label: string; value: Mode }[] = [
+  { label: 'By exercise', value: 'exercise' },
+  { label: 'By program', value: 'program' },
+];
+const EX_METRICS: { label: string; value: Metric }[] = [
   { label: 'Weight', value: 'weight' },
   { label: 'Volume', value: 'volume' },
   { label: 'Reps', value: 'reps' },
 ];
+const PROG_METRICS: { label: string; value: ProgramMetric }[] = [
+  { label: 'Volume', value: 'volume' },
+  { label: 'Reps', value: 'reps' },
+  { label: 'Sets', value: 'sets' },
+];
 
-function fmtValue(metric: Metric, v: number, unit: string): string {
+function fmtExercise(metric: Metric, v: number, unit: string): string {
   if (metric === 'weight') return `${Math.round(v * 10) / 10} ${unit}`;
   if (metric === 'volume') return `${Math.round(v)} ${unit}·reps`;
   return `${v} reps`;
 }
+function fmtProgram(metric: ProgramMetric, v: number, unit: string): string {
+  if (metric === 'volume') return `${Math.round(v)} ${unit}·reps`;
+  if (metric === 'reps') return `${v} reps`;
+  return `${v} set${v === 1 ? '' : 's'}`;
+}
 
 export function GraphsScreen() {
-  const [exercises, setExercises] = useState<Exercise[]>([]);
-  const [selectedId, setSelectedId] = useState<string | undefined>();
-  const [metric, setMetric] = useState<Metric>('weight');
-  const [series, setSeries] = useState<SeriesPoint[]>([]);
   const units = useUnits();
+  const [mode, setMode] = useState<Mode>('exercise');
 
-  const loadExercises = useCallback(async () => {
-    const list = await listExercisesWithHistory();
-    setExercises(list);
-    setSelectedId((prev) => (prev && list.some((e) => e.id === prev) ? prev : list[0]?.id));
-  }, []);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
+  const [exId, setExId] = useState<string | undefined>();
+  const [exMetric, setExMetric] = useState<Metric>('weight');
+  const [exSeries, setExSeries] = useState<SeriesPoint[]>([]);
+
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [progId, setProgId] = useState<string | undefined>();
+  const [progMetric, setProgMetric] = useState<ProgramMetric>('volume');
+  const [progSeries, setProgSeries] = useState<ProgramPoint[]>([]);
 
   useFocusEffect(
     useCallback(() => {
-      void loadExercises();
-    }, [loadExercises]),
+      void listExercisesWithHistory().then((list) => {
+        setExercises(list);
+        setExId((prev) => (prev && list.some((e) => e.id === prev) ? prev : list[0]?.id));
+      });
+      void listProgramsWithHistory().then((list) => {
+        setPrograms(list);
+        setProgId((prev) => (prev && list.some((p) => p.id === prev) ? prev : list[0]?.id));
+      });
+    }, []),
   );
 
   useEffect(() => {
-    if (!selectedId) {
-      setSeries([]);
-      return;
-    }
-    void getExerciseSeries(selectedId).then(setSeries);
-  }, [selectedId]);
+    if (!exId) return setExSeries([]);
+    void getExerciseSeries(exId).then(setExSeries);
+  }, [exId]);
 
-  const points = series.map((p) => ({ value: metricValue(p, metric), label: fmtDate(p.date) }));
-  const first = points[0]?.value;
-  const last = points[points.length - 1]?.value;
+  useEffect(() => {
+    if (!progId) return setProgSeries([]);
+    void getProgramSeries(progId).then(setProgSeries);
+  }, [progId]);
+
+  const isEx = mode === 'exercise';
+  const items = isEx
+    ? exercises.map((e) => ({ id: e.id, name: e.name }))
+    : programs.map((p) => ({ id: p.id, name: p.name }));
+  const selectedId = isEx ? exId : progId;
+  const setSelectedId = isEx ? setExId : setProgId;
+
+  const valued = isEx
+    ? exSeries.map((p) => ({ date: p.date, value: metricValue(p, exMetric) }))
+    : progSeries.map((p) => ({ date: p.date, value: programMetricValue(p, progMetric) }));
+  const points = valued.map((v) => ({ value: v.value, label: fmtDate(v.date) }));
+  const fmt = (v: number) => (isEx ? fmtExercise(exMetric, v, units) : fmtProgram(progMetric, v, units));
+  const first = valued[0]?.value;
+  const last = valued[valued.length - 1]?.value;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <Text style={styles.h1}>Graphs</Text>
+        <Segmented options={MODE_OPTIONS} value={mode} onChange={setMode} />
 
-        {exercises.length === 0 ? (
-          <Text style={styles.empty}>Log a workout to see your progress here.</Text>
+        {items.length === 0 ? (
+          <Text style={styles.empty}>
+            {isEx
+              ? 'Log a workout to see per-exercise progress.'
+              : 'Complete a workout to see program trends.'}
+          </Text>
         ) : (
           <>
             <ScrollView
@@ -73,21 +126,25 @@ export function GraphsScreen() {
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.chips}
             >
-              {exercises.map((e) => {
-                const active = e.id === selectedId;
+              {items.map((it) => {
+                const active = it.id === selectedId;
                 return (
                   <Pressable
-                    key={e.id}
+                    key={it.id}
                     style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => setSelectedId(e.id)}
+                    onPress={() => setSelectedId(it.id)}
                   >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{e.name}</Text>
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{it.name}</Text>
                   </Pressable>
                 );
               })}
             </ScrollView>
 
-            <Segmented options={METRIC_OPTIONS} value={metric} onChange={setMetric} />
+            {isEx ? (
+              <Segmented options={EX_METRICS} value={exMetric} onChange={setExMetric} />
+            ) : (
+              <Segmented options={PROG_METRICS} value={progMetric} onChange={setProgMetric} />
+            )}
 
             <View style={styles.card}>
               <LineChart points={points} formatY={(n) => String(Math.round(n))} />
@@ -95,22 +152,22 @@ export function GraphsScreen() {
 
             {first != null && last != null && (
               <Text style={styles.summary}>
-                {fmtValue(metric, first, units)} → {fmtValue(metric, last, units)}
-                {first > 0 ? `  (${last >= first ? '+' : ''}${Math.round(((last - first) / first) * 100)}%)` : ''}
-                {`  · ${points.length} session${points.length === 1 ? '' : 's'}`}
+                {fmt(first)} → {fmt(last)}
+                {first > 0
+                  ? `  (${last >= first ? '+' : ''}${Math.round(((last - first) / first) * 100)}%)`
+                  : ''}
+                {`  · ${valued.length} session${valued.length === 1 ? '' : 's'}`}
               </Text>
             )}
 
             <Text style={styles.section}>RECENT SESSIONS</Text>
-            {[...series]
+            {[...valued]
               .reverse()
               .slice(0, 8)
               .map((p, i) => (
                 <View key={i} style={styles.recentRow}>
                   <Text style={styles.recentDate}>{fmtDate(p.date)}</Text>
-                  <Text style={styles.recentVal}>
-                    {fmtValue(metric, metricValue(p, metric), units)}
-                  </Text>
+                  <Text style={styles.recentVal}>{fmt(p.value)}</Text>
                 </View>
               ))}
           </>

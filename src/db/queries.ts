@@ -24,7 +24,13 @@ import { newId } from './id';
 import { seedExerciseBank, seedIfEmpty } from './seed';
 import { buildSlotHistory, type SlotSetRow } from '../domain/history';
 import type { SessionResult } from '../domain/progression';
-import { buildExerciseSeries, type ExerciseSetRow, type SeriesPoint } from '../domain/series';
+import {
+  buildExerciseSeries,
+  buildProgramSeries,
+  type ExerciseSetRow,
+  type ProgramPoint,
+  type SeriesPoint,
+} from '../domain/series';
 
 async function getSettings() {
   const rows = await db.select().from(settings).limit(1);
@@ -625,6 +631,45 @@ export async function resetAllData(): Promise<void> {
   await db.update(settings).set({ activeProgramId: null });
   await seedIfEmpty();
   await seedExerciseBank();
+}
+
+/** Programs that have at least one completed session with logged sets. */
+export async function listProgramsWithHistory(): Promise<Program[]> {
+  const rows = await db
+    .selectDistinct({ programId: workoutSessions.programId })
+    .from(workoutSessions)
+    .innerJoin(setLogs, eq(setLogs.sessionId, workoutSessions.id))
+    .where(and(eq(workoutSessions.status, 'completed'), eq(setLogs.isWarmup, false)));
+
+  const ids = new Set(rows.map((r) => r.programId).filter((x): x is string => x != null));
+  if (ids.size === 0) return [];
+  const all = await db.select().from(programs).orderBy(asc(programs.createdAt));
+  return all.filter((p) => ids.has(p.id));
+}
+
+/** Per-session aggregated metric points for a whole program, oldest -> newest. */
+export async function getProgramSeries(programId: string): Promise<ProgramPoint[]> {
+  const rows = await db
+    .select({
+      sessionId: setLogs.sessionId,
+      completedAt: workoutSessions.completedAt,
+      startedAt: workoutSessions.startedAt,
+      weight: setLogs.weight,
+      reps: setLogs.reps,
+      isWarmup: setLogs.isWarmup,
+    })
+    .from(setLogs)
+    .innerJoin(workoutSessions, eq(setLogs.sessionId, workoutSessions.id))
+    .where(and(eq(workoutSessions.programId, programId), eq(workoutSessions.status, 'completed')));
+
+  const mapped: ExerciseSetRow[] = rows.map((r) => ({
+    sessionId: r.sessionId,
+    sessionDate: ((r.completedAt ?? r.startedAt) as Date).getTime(),
+    weight: r.weight,
+    reps: r.reps,
+    isWarmup: r.isWarmup,
+  }));
+  return buildProgramSeries(mapped);
 }
 
 /** Per-session metric points for one exercise, oldest -> newest. */
