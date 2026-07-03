@@ -2,7 +2,7 @@
  * Data-access layer. Keeps SQL/Drizzle out of the screens and maps rows into the
  * shapes the domain layer wants (e.g. buildSlotHistory -> suggestSession).
  */
-import { and, asc, count, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull } from 'drizzle-orm';
 import { db } from './client';
 import {
   exerciseSlots,
@@ -350,10 +350,66 @@ export async function deleteTemplate(id: string): Promise<void> {
 
 export async function moveTemplate(id: string, direction: -1 | 1): Promise<void> {
   const t = await getTemplate(id);
-  if (!t) return;
+  if (!t || t.programId == null) return;
   await swapOrder(await listTemplates(t.programId), id, direction, (rowId, orderIndex) =>
     db.update(templates).set({ orderIndex }).where(eq(templates.id, rowId)),
   );
+}
+
+// --- Template library (reusable templates, programId = null) ---------------
+
+export async function listLibraryTemplates(): Promise<Template[]> {
+  return db.select().from(templates).where(isNull(templates.programId)).orderBy(asc(templates.name));
+}
+
+export async function createLibraryTemplate(name: string): Promise<string> {
+  const id = newId();
+  await db.insert(templates).values({ id, programId: null, name, orderIndex: 0 });
+  return id;
+}
+
+/** Deep-copy a library template (and its slots) into a program. Returns the new template id. */
+export async function addTemplateFromLibrary(
+  programId: string,
+  libraryTemplateId: string,
+): Promise<string> {
+  const src = await getTemplate(libraryTemplateId);
+  if (!src) throw new Error('Template not found');
+
+  const siblings = await listTemplates(programId);
+  const orderIndex = siblings.reduce((max, t) => Math.max(max, t.orderIndex + 1), 0);
+  const templateId = newId();
+  await db.insert(templates).values({
+    id: templateId,
+    programId,
+    name: src.name,
+    orderIndex,
+    goalWeekday: src.goalWeekday,
+    alwaysInclude: src.alwaysInclude,
+    notes: src.notes,
+  });
+
+  const slots = await getSlotsForTemplate(libraryTemplateId);
+  for (const s of slots) {
+    await db.insert(exerciseSlots).values({
+      id: newId(),
+      templateId,
+      exerciseId: s.exerciseId,
+      orderIndex: s.orderIndex,
+      sets: s.sets,
+      floorReps: s.floorReps,
+      maxReps: s.maxReps,
+      restSeconds: s.restSeconds,
+      weightIncrement: s.weightIncrement,
+      startingWeight: s.startingWeight,
+      deloadAfterStalls: s.deloadAfterStalls,
+      deloadPercent: s.deloadPercent,
+      warmupScheme: s.warmupScheme,
+      warmupSets: s.warmupSets,
+      notes: s.notes,
+    });
+  }
+  return templateId;
 }
 
 // --- Builder: exercise slots ----------------------------------------------

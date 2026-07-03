@@ -19,4 +19,6 @@ export type RootStackParamList = {
   ExercisePicker: { templateId: string };
   Settings: undefined;
   History: undefined;
+  /** pickForProgramId set = choose a library template to copy into that program. */
+  TemplateLibrary: { pickForProgramId?: string } | undefined;
 };

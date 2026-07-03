@@ -28,9 +28,8 @@ export const programs = sqliteTable('programs', {
 
 export const templates = sqliteTable('templates', {
   id: text('id').primaryKey(),
-  programId: text('program_id')
-    .notNull()
-    .references(() => programs.id, { onDelete: 'cascade' }),
+  /** Null = a reusable "library" template (not attached to a program). */
+  programId: text('program_id').references(() => programs.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   /** Position in the rotation sequence ("next workout" logic). */
   orderIndex: integer('order_index').notNull(),

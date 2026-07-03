@@ -104,6 +104,10 @@ export function ProgramEditorScreen({ route, navigation }: Props) {
         />
       ))}
       <PrimaryButton title="+ Add day" onPress={addTemplate} />
+      <TextButton
+        title="Add from library"
+        onPress={() => navigation.navigate('TemplateLibrary', { pickForProgramId: programId })}
+      />
 
       <SectionLabel>PROGRAM</SectionLabel>
       {!isActive && (

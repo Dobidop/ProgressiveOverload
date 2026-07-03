@@ -48,6 +48,13 @@ export function ProgramsScreen() {
           />
         ))}
         {programs.length === 0 && <Text style={styles.empty}>No programs yet.</Text>}
+
+        <Row
+          title="Template Library"
+          subtitle="reusable days to add to any program"
+          right={<Text style={styles.chevron}>›</Text>}
+          onPress={() => navigation.navigate('TemplateLibrary')}
+        />
       </View>
       <View style={styles.footer}>
         <PrimaryButton title="+ New program" onPress={create} />
@@ -62,6 +69,7 @@ const styles = StyleSheet.create({
   h1: { fontSize: 22, fontWeight: '800', color: colors.text },
   list: { flex: 1, padding: spacing.lg, gap: spacing.sm },
   empty: { color: colors.textMuted, fontSize: 14 },
+  chevron: { fontSize: 18, color: colors.textMuted },
   activeDot: { color: colors.accent, fontSize: 12 },
   footer: { padding: spacing.lg },
 });
