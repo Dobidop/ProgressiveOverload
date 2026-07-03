@@ -2,6 +2,7 @@ import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -30,6 +31,7 @@ import {
   type Suggestion,
 } from '../domain/progression';
 import { computeRampWarmups } from '../domain/warmup';
+import { exrxSearchUrl } from '../data/exerciseBank';
 import type { RootStackParamList } from '../navigation/types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ActiveWorkout'>;
@@ -218,6 +220,10 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
     navigation.goBack();
   }, [sessionId, navigation, clearRestTimers]);
 
+  const openExrx = useCallback((slot: SlotWithExercise) => {
+    void Linking.openURL(slot.exrxUrl ?? exrxSearchUrl(slot.exerciseName));
+  }, []);
+
   const confirmCancel = useCallback(() => {
     Alert.alert(
       'Discard workout?',
@@ -291,9 +297,14 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
                       {reasonBanner(v.suggestion)!.text}
                     </Text>
                   )}
-                  <Text style={styles.meta}>
-                    Target {v.slot.floorReps}–{v.slot.maxReps} reps · rest {v.slot.restSeconds}s
-                  </Text>
+                  <View style={styles.metaRow}>
+                    <Text style={styles.meta}>
+                      Target {v.slot.floorReps}–{v.slot.maxReps} reps · rest {v.slot.restSeconds}s
+                    </Text>
+                    <Pressable hitSlop={8} onPress={() => openExrx(v.slot)}>
+                      <Text style={styles.exrxLink}>exrx ↗</Text>
+                    </Pressable>
+                  </View>
 
                   <View style={styles.rowHead}>
                     <Text style={[styles.col, styles.colSet]}>Set</Text>
@@ -409,7 +420,14 @@ const styles = StyleSheet.create({
   },
   bannerUp: { color: '#1B7F3B' },
   bannerDown: { color: colors.accent },
-  meta: { fontSize: 12, color: colors.textMuted, marginBottom: spacing.sm },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: spacing.sm,
+  },
+  meta: { fontSize: 12, color: colors.textMuted, flex: 1 },
+  exrxLink: { fontSize: 13, color: colors.accent, fontWeight: '600' },
   rowHead: { flexDirection: 'row', alignItems: 'center', marginBottom: spacing.xs },
   row: {
     flexDirection: 'row',
