@@ -1,16 +1,19 @@
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { colors, spacing } from '../theme';
 import {
+  cancelSession,
   createSession,
   getActiveProgram,
+  getActiveSession,
   getNextTemplate,
   getSessionSlotGroups,
   listCompletedSessions,
+  type ActiveSession,
   type SessionSummary,
 } from '../db/queries';
 import type { Program, Template } from '../db/schema';
@@ -26,9 +29,11 @@ export function HomeScreen() {
   const [exerciseCount, setExerciseCount] = useState(0);
   const [alwaysDays, setAlwaysDays] = useState<string[]>([]);
   const [recent, setRecent] = useState<SessionSummary[]>([]);
+  const [active, setActive] = useState<ActiveSession | undefined>();
 
   const load = useCallback(async () => {
     setLoading(true);
+    setActive(await getActiveSession());
     const p = await getActiveProgram();
     setProgram(p);
     const t = p ? await getNextTemplate(p.id) : undefined;
@@ -62,6 +67,33 @@ export function HomeScreen() {
     });
   }, [program, nextTemplate, navigation]);
 
+  const resumable = active != null && active.programId != null && active.templateId != null;
+
+  const resume = useCallback(() => {
+    if (!active || active.programId == null || active.templateId == null) return;
+    navigation.navigate('ActiveWorkout', {
+      sessionId: active.id,
+      programId: active.programId,
+      templateId: active.templateId,
+      templateName: active.templateName ?? 'Workout',
+    });
+  }, [active, navigation]);
+
+  const discard = useCallback(() => {
+    if (!active) return;
+    Alert.alert('Discard in-progress workout?', 'This deletes everything logged in it.', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: async () => {
+          await cancelSession(active.id);
+          await load();
+        },
+      },
+    ]);
+  }, [active, load]);
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.container}>
@@ -74,6 +106,18 @@ export function HomeScreen() {
 
         {loading ? (
           <ActivityIndicator color={colors.accent} style={{ marginTop: spacing.xl }} />
+        ) : resumable ? (
+          <View style={styles.card}>
+            <Text style={styles.label}>IN PROGRESS</Text>
+            <Text style={styles.templateName}>{active?.templateName ?? 'Workout'}</Text>
+            <Text style={styles.muted}>You have an unfinished workout.</Text>
+            <Pressable style={styles.startBtn} onPress={resume}>
+              <Text style={styles.startText}>▶  RESUME WORKOUT</Text>
+            </Pressable>
+            <Pressable style={styles.discardBtn} onPress={discard}>
+              <Text style={styles.discardText}>Discard</Text>
+            </Pressable>
+          </View>
         ) : !program || !nextTemplate ? (
           <Text style={styles.muted}>No program set up yet.</Text>
         ) : (
@@ -171,4 +215,6 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   recentText: { fontSize: 14, color: colors.text },
+  discardBtn: { alignItems: 'center', paddingTop: spacing.md },
+  discardText: { color: colors.textMuted, fontSize: 14, fontWeight: '600' },
 });

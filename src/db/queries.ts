@@ -211,6 +211,58 @@ export async function completeSession(sessionId: string): Promise<void> {
     .where(eq(workoutSessions.id, sessionId));
 }
 
+export interface ActiveSession {
+  id: string;
+  programId: string | null;
+  templateId: string | null;
+  templateName: string | null;
+}
+
+/** The most recent in-progress (not completed/cancelled) session, if any. */
+export async function getActiveSession(): Promise<ActiveSession | undefined> {
+  const rows = await db
+    .select({
+      id: workoutSessions.id,
+      programId: workoutSessions.programId,
+      templateId: workoutSessions.templateId,
+      templateName: templates.name,
+    })
+    .from(workoutSessions)
+    .leftJoin(templates, eq(workoutSessions.templateId, templates.id))
+    .where(eq(workoutSessions.status, 'active'))
+    .orderBy(desc(workoutSessions.startedAt))
+    .limit(1);
+  return rows[0];
+}
+
+export interface LoggedSetRow {
+  exerciseSlotId: string | null;
+  setIndex: number;
+  weight: number;
+  reps: number;
+  isWarmup: boolean;
+}
+
+/** Already-logged sets for a session (used to restore state when resuming). */
+export async function getLoggedSetsForSession(sessionId: string): Promise<LoggedSetRow[]> {
+  return db
+    .select({
+      exerciseSlotId: setLogs.exerciseSlotId,
+      setIndex: setLogs.setIndex,
+      weight: setLogs.weight,
+      reps: setLogs.reps,
+      isWarmup: setLogs.isWarmup,
+    })
+    .from(setLogs)
+    .where(eq(setLogs.sessionId, sessionId));
+}
+
+/** Discard a session entirely: delete its logged sets and the session row. */
+export async function cancelSession(sessionId: string): Promise<void> {
+  await db.delete(setLogs).where(eq(setLogs.sessionId, sessionId));
+  await db.delete(workoutSessions).where(eq(workoutSessions.id, sessionId));
+}
+
 // --- Builder: programs -----------------------------------------------------
 
 export async function listPrograms(): Promise<Program[]> {

@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,9 @@ import { colors, spacing } from '../theme';
 import { DockedRestTimers } from '../components/DockedRestTimers';
 import { useRestTimers } from '../timers/RestTimerContext';
 import {
+  cancelSession,
   completeSession,
+  getLoggedSetsForSession,
   getSessionSlotGroups,
   getSlotHistory,
   logSet,
@@ -116,8 +119,34 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
           });
         }
       }
+
+      // Resume: restore any sets already logged in this session.
+      const logged = await getLoggedSetsForSession(sessionId);
+      if (logged.length > 0) {
+        const bySlot = new Map<string, Map<number, (typeof logged)[number]>>();
+        for (const r of logged) {
+          if (!r.exerciseSlotId) continue;
+          const m = bySlot.get(r.exerciseSlotId) ?? new Map();
+          m.set(r.setIndex, r);
+          bySlot.set(r.exerciseSlotId, m);
+        }
+        for (const view of built) {
+          const m = bySlot.get(view.slot.id);
+          if (!m) continue;
+          view.inputs = view.inputs.map((inp, i) => {
+            const r = m.get(i + 1);
+            return r
+              ? { weight: String(r.weight), reps: String(r.reps), logged: true, isWarmup: r.isWarmup }
+              : inp;
+          });
+        }
+      }
+
       if (!cancelled) {
         setViews(built);
+        // Open the first exercise that still has unlogged sets.
+        const firstIncomplete = built.findIndex((v) => !v.inputs.every((i) => i.logged));
+        setActiveIndex(firstIncomplete === -1 ? 0 : firstIncomplete);
         setLoading(false);
       }
     })();
@@ -188,6 +217,35 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
     await completeSession(sessionId);
     navigation.goBack();
   }, [sessionId, navigation, clearRestTimers]);
+
+  const confirmCancel = useCallback(() => {
+    Alert.alert(
+      'Discard workout?',
+      'This deletes everything logged in this session. You can also just go back to keep it in progress and resume later.',
+      [
+        { text: 'Keep', style: 'cancel' },
+        {
+          text: 'Discard',
+          style: 'destructive',
+          onPress: async () => {
+            clearRestTimers();
+            await cancelSession(sessionId);
+            navigation.goBack();
+          },
+        },
+      ],
+    );
+  }, [sessionId, navigation, clearRestTimers]);
+
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable hitSlop={8} onPress={confirmCancel}>
+          <Text style={styles.cancelHeader}>Cancel</Text>
+        </Pressable>
+      ),
+    });
+  }, [navigation, confirmCancel]);
 
   if (loading) {
     return (
@@ -394,4 +452,5 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   finishText: { color: '#fff', fontWeight: '800', fontSize: 16 },
+  cancelHeader: { color: '#fff', fontSize: 15, fontWeight: '600' },
 });
