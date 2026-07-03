@@ -208,8 +208,12 @@ export function ActiveWorkoutScreen({ route, navigation }: Props) {
         ),
       );
 
-      // Warmups don't trigger a rest timer; working sets do (concurrent = superset).
-      if (!inp.isWarmup) startRest(v.slot.id, v.slot.exerciseName, v.slot.restSeconds);
+      // Rest timer starts after a working set, except the last one (no next set).
+      // Warmups never start a rest. Concurrent timers form a superset.
+      const lastWorkingIdx = v.inputs.reduce((acc, x, idx) => (x.isWarmup ? acc : idx), -1);
+      if (!inp.isWarmup && setIdx !== lastWorkingIdx) {
+        startRest(v.slot.id, v.slot.exerciseName, v.slot.restSeconds);
+      }
     },
     [views, sessionId, startRest],
   );
