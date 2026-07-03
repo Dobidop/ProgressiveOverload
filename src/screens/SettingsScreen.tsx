@@ -2,6 +2,7 @@ import { Alert, StyleSheet, Text } from 'react-native';
 import { Screen, SectionLabel, Segmented, TextButton } from '../components/form';
 import { colors } from '../theme';
 import { resetAllData, resetWorkoutHistory } from '../db/queries';
+import { exportBackup, importBackupFromFile } from '../db/backup';
 import { useSettings } from '../settings/SettingsContext';
 
 export function SettingsScreen() {
@@ -43,6 +44,41 @@ export function SettingsScreen() {
     );
   };
 
+  const onExport = async () => {
+    try {
+      await exportBackup();
+    } catch (e) {
+      Alert.alert('Export failed', e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const onImport = () => {
+    Alert.alert(
+      'Import backup?',
+      'This replaces ALL current data with the contents of the backup file. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Choose file & restore',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              const result = await importBackupFromFile();
+              if (result === 'ok') {
+                Alert.alert(
+                  'Restore complete',
+                  'Fully close and reopen the app to load the restored data.',
+                );
+              }
+            } catch (e) {
+              Alert.alert('Import failed', e instanceof Error ? e.message : String(e));
+            }
+          },
+        },
+      ],
+    );
+  };
+
   return (
     <Screen>
       <SectionLabel>UNITS</SectionLabel>
@@ -57,6 +93,10 @@ export function SettingsScreen() {
       <Text style={styles.note}>
         Changes the unit label only; existing logged numbers are not converted.
       </Text>
+
+      <SectionLabel>BACKUP</SectionLabel>
+      <TextButton title="Export backup (JSON)" onPress={onExport} />
+      <TextButton title="Import backup (restore)" tone="danger" onPress={onImport} />
 
       <SectionLabel>DATA</SectionLabel>
       <TextButton title="Reset workout history" tone="danger" onPress={confirmResetHistory} />
