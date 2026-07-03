@@ -2,7 +2,7 @@
  * Data-access layer. Keeps SQL/Drizzle out of the screens and maps rows into the
  * shapes the domain layer wants (e.g. buildSlotHistory -> suggestSession).
  */
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, count, desc, eq } from 'drizzle-orm';
 import { db } from './client';
 import {
   exerciseSlots,
@@ -431,6 +431,87 @@ export async function listExercisesWithHistory(): Promise<Exercise[]> {
   if (ids.size === 0) return [];
   const all = await listExercises();
   return all.filter((e) => ids.has(e.id));
+}
+
+// --- History ---------------------------------------------------------------
+
+export interface SessionSummary {
+  id: string;
+  startedAt: number;
+  completedAt: number | null;
+  templateName: string | null;
+  durationSec: number | null;
+  setCount: number;
+}
+
+/** Completed sessions, newest first, with template name, duration and set count. */
+export async function listCompletedSessions(limit?: number): Promise<SessionSummary[]> {
+  const base = db
+    .select({
+      id: workoutSessions.id,
+      startedAt: workoutSessions.startedAt,
+      completedAt: workoutSessions.completedAt,
+      templateName: templates.name,
+    })
+    .from(workoutSessions)
+    .leftJoin(templates, eq(workoutSessions.templateId, templates.id))
+    .where(eq(workoutSessions.status, 'completed'))
+    .orderBy(desc(workoutSessions.completedAt));
+  const rows = await (limit != null ? base.limit(limit) : base);
+
+  const counts = await db
+    .select({ sessionId: setLogs.sessionId, c: count() })
+    .from(setLogs)
+    .groupBy(setLogs.sessionId);
+  const countMap = new Map(counts.map((r) => [r.sessionId, r.c]));
+
+  return rows.map((r) => {
+    const started = (r.startedAt as Date).getTime();
+    const completed = r.completedAt ? (r.completedAt as Date).getTime() : null;
+    return {
+      id: r.id,
+      startedAt: started,
+      completedAt: completed,
+      templateName: r.templateName,
+      durationSec: completed ? Math.round((completed - started) / 1000) : null,
+      setCount: countMap.get(r.id) ?? 0,
+    };
+  });
+}
+
+export interface SessionExerciseDetail {
+  exerciseName: string;
+  sets: { weight: number; reps: number; isWarmup: boolean }[];
+}
+
+/** A completed session's logged sets, grouped by exercise in performed order. */
+export async function getSessionDetail(sessionId: string): Promise<SessionExerciseDetail[]> {
+  const rows = await db
+    .select({
+      exerciseId: setLogs.exerciseId,
+      exerciseName: exercises.name,
+      weight: setLogs.weight,
+      reps: setLogs.reps,
+      isWarmup: setLogs.isWarmup,
+    })
+    .from(setLogs)
+    .leftJoin(exercises, eq(setLogs.exerciseId, exercises.id))
+    .where(eq(setLogs.sessionId, sessionId))
+    .orderBy(asc(setLogs.completedAt));
+
+  const groups: SessionExerciseDetail[] = [];
+  const byId = new Map<string, SessionExerciseDetail>();
+  for (const r of rows) {
+    const key = r.exerciseId ?? 'unknown';
+    let g = byId.get(key);
+    if (!g) {
+      g = { exerciseName: r.exerciseName ?? 'Deleted exercise', sets: [] };
+      byId.set(key, g);
+      groups.push(g);
+    }
+    g.sets.push({ weight: r.weight, reps: r.reps, isWarmup: r.isWarmup });
+  }
+  return groups;
 }
 
 // --- Settings & data management -------------------------------------------

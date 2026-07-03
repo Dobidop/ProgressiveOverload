@@ -10,6 +10,8 @@ import {
   getActiveProgram,
   getNextTemplate,
   getSessionSlotGroups,
+  listCompletedSessions,
+  type SessionSummary,
 } from '../db/queries';
 import type { Program, Template } from '../db/schema';
 import type { RootStackParamList } from '../navigation/types';
@@ -23,6 +25,7 @@ export function HomeScreen() {
   const [nextTemplate, setNextTemplate] = useState<Template | undefined>();
   const [exerciseCount, setExerciseCount] = useState(0);
   const [alwaysDays, setAlwaysDays] = useState<string[]>([]);
+  const [recent, setRecent] = useState<SessionSummary[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -38,6 +41,7 @@ export function HomeScreen() {
       setExerciseCount(0);
       setAlwaysDays([]);
     }
+    setRecent(await listCompletedSessions(3));
     setLoading(false);
   }, []);
 
@@ -96,6 +100,30 @@ export function HomeScreen() {
             </View>
           </>
         )}
+
+        {!loading && recent.length > 0 && (
+          <View style={styles.recentSection}>
+            <View style={styles.recentHeader}>
+              <Text style={styles.label}>RECENT</Text>
+              <Pressable hitSlop={8} onPress={() => navigation.navigate('History')}>
+                <Text style={styles.seeAll}>See all →</Text>
+              </Pressable>
+            </View>
+            {recent.map((s) => {
+              const d = new Date(s.completedAt ?? s.startedAt);
+              return (
+                <View key={s.id} style={styles.recentRow}>
+                  <Text style={styles.recentText}>
+                    {WEEKDAYS[d.getDay()]} {d.getDate()} · {s.templateName ?? 'Workout'}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {s.setCount} set{s.setCount === 1 ? '' : 's'}
+                  </Text>
+                </View>
+              );
+            })}
+          </View>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -131,4 +159,16 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   startText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  recentSection: { marginTop: spacing.xl, gap: spacing.xs },
+  recentHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  seeAll: { fontSize: 13, color: colors.accent, fontWeight: '600' },
+  recentRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: spacing.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  recentText: { fontSize: 14, color: colors.text },
 });
